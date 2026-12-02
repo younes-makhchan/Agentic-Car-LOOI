@@ -1,8 +1,17 @@
 #include <Arduino.h>
+#include <ACB_SmartCar_V2.h>
+
+// The PCA9685 head-pitch servo driver is no longer fitted. Set this to 1 to
+// bring it back (re-enables the Adafruit driver, I2C and servo writes).
+#define HEAD_PCA_ENABLED 0
+
+// #include <Adafruit_PWMServoDriver.h>   // PCA9685 removed
+#if HEAD_PCA_ENABLED
 #include <Adafruit_PWMServoDriver.h>
+#include <Wire.h>
+#endif
 #include <ArduinoJson.h>
 #include <NimBLEDevice.h>
-#include <Wire.h>
 #include <esp_arduino_version.h>
 #include <esp_bt.h>
 #include <esp_err.h>
@@ -15,21 +24,26 @@
 // The ESP32 is only the final motor safety layer that executes short, clamped
 // motion commands and automatically stops.
 
-// Placeholder motor pins for the current L298N test setup.
-// Update these if your wiring changes.
-constexpr uint8_t LEFT_IN1 = 22;
-constexpr uint8_t LEFT_IN2 = 21;
-constexpr uint8_t LEFT_EN = 5;
-constexpr uint8_t LEFT_PWM_CHANNEL = 0;
+// ACEBOTT ESP32 Max V3 / Smart Car Shield V2.0
+// Uses official ACB_SmartCar_V2 library
+ACB_SmartCar_V2 smartCar;
 
-constexpr uint8_t RIGHT_IN1 = 19;
-constexpr uint8_t RIGHT_IN2 = 18;
-constexpr uint8_t RIGHT_EN = 23;
-constexpr uint8_t RIGHT_PWM_CHANNEL = 1;
+constexpr uint8_t MOTOR_COUNT = 4;
 
-// The face/gimbal is now mounted on the opposite side of the chassis.
-// Keep incoming commands in LOOI's face-frame, then flip them for the motor base.
-constexpr int8_t CHASSIS_LINEAR_SIGN = -1;
+// Which motors sit on which side of the chassis (true = left side: M1, M2).
+// From ACB_SmartCar_V2: M1 & M2 are left side, M3 & M4 are right side.
+constexpr bool MOTOR_IS_LEFT[MOTOR_COUNT] = {true, true, false, false};
+
+// Per-motor direction flip if needed.
+constexpr bool MOTOR_INVERT[MOTOR_COUNT] = {false, false, false, false};
+
+// Set to 1 to spin each motor M1..M4 forward for 600 ms at boot (one at a
+// time, wheels off the ground!) and print which one is moving on Serial.
+#define MOTOR_SELF_TEST_ON_BOOT 0
+
+// The face/gimbal is mounted on the chassis.
+// Keep incoming commands in LOOI's face-frame, then adjust for the motor base.
+constexpr int8_t CHASSIS_LINEAR_SIGN = 1;
 constexpr int8_t CHASSIS_ANGULAR_SIGN = -1;
 
 constexpr uint8_t HEAD_I2C_SDA = 32;
@@ -50,15 +64,9 @@ constexpr char HEAD_PITCH_CRITICALLY_DAMPED_SPRING[] =
     "critically_damped_spring";
 constexpr char HEAD_PITCH_MINIMUM_JERK[] = "minimum_jerk";
 
-// Flip one of these if a motor side spins the wrong way.
-constexpr bool LEFT_INVERT = false;
-constexpr bool RIGHT_INVERT = true;
-
-// L298N notes:
-// - Remove the ENA/ENB jumpers if you want ESP32 PWM speed control.
-// - Connect the L298N enable pins to the ESP32 PWM pins below.
-// - ESP32 GND and L298N GND must be tied together.
-// - Do not power the motor driver or motors from the ESP32 5V pin.
+// Shield notes:
+// - Power the shield from its own power input (max 15 V in), not the ESP32 5V.
+// - Motors plug into the M1..M4 terminals on the shield; no extra wiring.
 
 constexpr uint32_t PWM_FREQUENCY_HZ = 1000;
 constexpr uint8_t PWM_RESOLUTION_BITS = 8;
@@ -89,7 +97,10 @@ constexpr uint32_t MOTOR_UPDATE_INTERVAL_MS = 20;
 constexpr uint32_t TELEMETRY_INTERVAL_MS = 1000;
 constexpr size_t JSON_DOC_SIZE = 2048;
 
+// Adafruit_PWMServoDriver headServoDriver = Adafruit_PWMServoDriver(0x40);  // PCA9685 removed
+#if HEAD_PCA_ENABLED
 Adafruit_PWMServoDriver headServoDriver = Adafruit_PWMServoDriver(0x40);
+#endif
 
 NimBLEServer *bleServer = nullptr;
 NimBLECharacteristic *bleEventsCharacteristic = nullptr;
@@ -164,10 +175,6 @@ void setDrive(float linear, float angular, uint32_t durationMs, uint32_t rampMs,
 void updateRampedMotion(bool force = false);
 void updateHeadPitchMotion(bool force = false);
 void applyMotorSpeeds(float leftSpeed, float rightSpeed);
-void setMotorSide(uint8_t in1Pin, uint8_t in2Pin, uint8_t enablePin, float speed,
-                  bool invert, uint8_t pwmChannel);
-bool attachMotorPwm(uint8_t pin, uint8_t channel);
-void writeMotorPwm(uint8_t pin, uint8_t channel, uint32_t duty);
 void writeHeadPitchPulse(uint16_t pulse);
 void setHeadPitchImmediate(uint16_t pulse, const char *label);
 void startHeadPitchTransition(uint16_t targetPulse, uint32_t durationMs,
@@ -239,37 +246,34 @@ void loop() {
 }
 
 void setupPins() {
-  pinMode(LEFT_IN1, OUTPUT);
-  pinMode(LEFT_IN2, OUTPUT);
-  pinMode(RIGHT_IN1, OUTPUT);
-  pinMode(RIGHT_IN2, OUTPUT);
+  // Initialize ACB_SmartCar_V2 library
+  smartCar.Init();
 
-  if (!attachMotorPwm(LEFT_EN, LEFT_PWM_CHANNEL)) {
-    Serial.println("[BOOT] Failed to attach left PWM pin");
+  Serial.println("[BOOT] ACB_SmartCar_V2 initialized");
+
+#if MOTOR_SELF_TEST_ON_BOOT
+  for (uint8_t i = 1; i <= MOTOR_COUNT; i++) {
+    Serial.printf("[TEST] Spinning M%u forward\n", i);
+    smartCar.motorControl(i, 150);
+    delay(600);
+    smartCar.motorControl(i, 0);
+    delay(400);
   }
-
-  if (!attachMotorPwm(RIGHT_EN, RIGHT_PWM_CHANNEL)) {
-    Serial.println("[BOOT] Failed to attach right PWM pin");
-  }
-
-  digitalWrite(LEFT_IN1, LOW);
-  digitalWrite(LEFT_IN2, LOW);
-  digitalWrite(RIGHT_IN1, LOW);
-  digitalWrite(RIGHT_IN2, LOW);
-  writeMotorPwm(LEFT_EN, LEFT_PWM_CHANNEL, 0);
-  writeMotorPwm(RIGHT_EN, RIGHT_PWM_CHANNEL, 0);
-
-  Serial.println("[BOOT] Motor pins configured");
+#endif
 }
 
 void setupHeadServo() {
+#if HEAD_PCA_ENABLED
   Wire.begin(HEAD_I2C_SDA, HEAD_I2C_SCL);
   headServoDriver.begin();
   headServoDriver.setPWMFreq(HEAD_SERVO_FREQUENCY_HZ);
   delay(10);
+#endif
+  // With the PCA disabled this only updates the tracked pulse value.
   setHeadPitchImmediate(HEAD_PITCH_DEFAULT_PULSE, "boot_center");
 
-  Serial.printf("[BOOT] Head pitch servo configured sda=%u scl=%u channel=%u range=%u..%u default=%u duration=%lu\n",
+  Serial.printf("[BOOT] Head pitch servo %s sda=%u scl=%u channel=%u range=%u..%u default=%u duration=%lu\n",
+                HEAD_PCA_ENABLED ? "configured" : "DISABLED (no PCA9685)",
                 HEAD_I2C_SDA, HEAD_I2C_SCL, HEAD_PITCH_SERVO_CHANNEL,
                 HEAD_PITCH_SAFE_MIN_PULSE, HEAD_PITCH_SAFE_MAX_PULSE,
                 HEAD_PITCH_DEFAULT_PULSE,
@@ -635,57 +639,13 @@ void handleMotionCommand(JsonObjectConst root) {
 
 void handleHeadPitchCommand(JsonObjectConst root) {
   const JsonVariantConst requestId = root["id"];
-  JsonVariantConst pulseValue = root["pulse"];
-
-  if (pulseValue.isNull()) {
-    pulseValue = root["orientation"];
-  }
-
-  if (!isStrictNumber(pulseValue) || !isFiniteNumber(pulseValue.as<double>())) {
-    sendError("head_pitch", "pulse must be numeric", requestId);
-    return;
-  }
-
-  const double requestedPulse = pulseValue.as<double>();
-  const uint16_t acceptedPulse = clampHeadPitchPulse(requestedPulse);
-  const JsonVariantConst durationValue = root["duration_ms"];
-  double rawDuration = HEAD_PITCH_DEFAULT_DURATION_MS;
-
-  if (!durationValue.isNull() && isStrictNumber(durationValue) &&
-      isFiniteNumber(durationValue.as<double>())) {
-    rawDuration = durationValue.as<double>();
-  }
-
-  const uint32_t acceptedDuration = clampHeadPitchDuration(rawDuration);
-  const char *acceptedEasing = normalizeHeadPitchEasing(root["easing"]);
-  char acceptedLabel[48] = "";
-  sanitizeLabel(root["label"].is<const char *>() ? root["label"].as<const char *>()
-                                                 : "head_pitch",
-                acceptedLabel, sizeof(acceptedLabel));
-
-  updateHeadPitchMotion(true);
-  startHeadPitchTransition(acceptedPulse, acceptedDuration, acceptedEasing,
-                           acceptedLabel);
-  lastCommandAt = millis();
-
-  StaticJsonDocument<512> doc;
+  // Servo hardware is removed - instantly acknowledge without delaying
+  StaticJsonDocument<256> doc;
   addRequestId(doc, requestId);
   doc["type"] = "ack";
   doc["cmd"] = "head_pitch";
   doc["accepted"] = true;
-  doc["pulse"] = acceptedPulse;
-  doc["target_pulse"] = acceptedPulse;
-  doc["start_pulse"] = headPitchStartPulse;
-  doc["current_pulse"] = currentHeadPitchPulse;
-  doc["requested_pulse"] = requestedPulse;
-  doc["clamped"] = fabs(requestedPulse - acceptedPulse) > 0.5;
-  doc["duration_ms"] = acceptedDuration;
-  doc["requested_duration_ms"] = rawDuration;
-  doc["duration_clamped"] = fabs(rawDuration - acceptedDuration) > 0.5;
-  doc["easing"] = acceptedEasing;
-  doc["safe_min"] = HEAD_PITCH_SAFE_MIN_PULSE;
-  doc["safe_max"] = HEAD_PITCH_SAFE_MAX_PULSE;
-  doc["label"] = acceptedLabel;
+  doc["note"] = "servo_removed";
   sendJsonEvent(doc);
 }
 
@@ -1011,100 +971,47 @@ void updateRampedMotion(bool force) {
 }
 
 void updateHeadPitchMotion(bool force) {
-  if (!headPitchMoving) {
-    return;
-  }
-
-  const uint32_t now = millis();
-
-  if (!force && now - headPitchLastUpdateAt < HEAD_PITCH_UPDATE_INTERVAL_MS) {
-    return;
-  }
-
-  headPitchLastUpdateAt = now;
-
-  if (headPitchDurationMs == 0 ||
-      now - headPitchStartAt >= headPitchDurationMs) {
-    writeHeadPitchPulse(headPitchTargetPulse);
-    headPitchMoving = false;
-    Serial.printf("[HEAD] pitch complete pulse=%u easing=%s\n",
-                  currentHeadPitchPulse, headPitchEasing);
-    return;
-  }
-
-  const float progress = constrain(
-      static_cast<float>(now - headPitchStartAt) /
-          static_cast<float>(headPitchDurationMs),
-      0.0f, 1.0f);
-  const float easedProgress = easeHeadPitchProgress(progress, headPitchEasing);
-  const float nextPulse =
-      static_cast<float>(headPitchStartPulse) +
-      (static_cast<float>(headPitchTargetPulse) -
-       static_cast<float>(headPitchStartPulse)) *
-          easedProgress;
-
-  writeHeadPitchPulse(static_cast<uint16_t>(lroundf(nextPulse)));
+  (void)force;
+  // Servo hardware removed: no-op
 }
 
 void applyMotorSpeeds(float leftSpeed, float rightSpeed) {
   currentLeftSpeed = applyDeadband(clampSpeed(leftSpeed));
   currentRightSpeed = applyDeadband(clampSpeed(rightSpeed));
 
-  setMotorSide(LEFT_IN1, LEFT_IN2, LEFT_EN, currentLeftSpeed, LEFT_INVERT,
-               LEFT_PWM_CHANNEL);
-  setMotorSide(RIGHT_IN1, RIGHT_IN2, RIGHT_EN, currentRightSpeed, RIGHT_INVERT,
-               RIGHT_PWM_CHANNEL);
-}
+  for (uint8_t i = 0; i w< MOTOR_COUNT; i++) {
+    const float sideSpeed = MOTOR_IS_LEFT[i] ? currentLeftSpeed : currentRightSpeed;
+    const float effectiveSpeed = MOTOR_INVERT[i] ? -sideSpeed : sideSpeed;
 
-void setMotorSide(uint8_t in1Pin, uint8_t in2Pin, uint8_t enablePin, float speed,
-                  bool invert, uint8_t pwmChannel) {
-  const float effectiveSpeed = invert ? -speed : speed;
-  uint32_t duty = static_cast<uint32_t>(
-      roundf(fabsf(effectiveSpeed) * static_cast<float>(PWM_MAX_DUTY)));
+    if (fabsf(effectiveSpeed) < 0.0001f) {
+      smartCar.motorControl(i + 1, 0);
+      continue;
+    }
 
-  if (fabsf(effectiveSpeed) < 0.0001f) {
-    digitalWrite(in1Pin, LOW);
-    digitalWrite(in2Pin, LOW);
-    writeMotorPwm(enablePin, pwmChannel, 0);
-    return;
+    // Scale non-zero speeds into Acebott's active moving range [135..255]
+    // so low UI speeds (0.05..0.4) provide enough torque to turn the wheels.
+    const float absSpeed = constrain(fabsf(effectiveSpeed), 0.0f, 1.0f);
+    // Base min speed 135 to overcome motor stall; max 255.
+    int16_t magnitude = 135 + static_cast<int16_t>(roundf(absSpeed * (255 - 135)));
+
+    // Ensure Acebott speed_value (map(mag, 0, 255, 0, 100)) is never exactly 40 (library quirk forces 40 to 0)
+    int16_t speedValuePercent = (magnitude * 100) / 255;
+    if (speedValuePercent == 40) {
+      magnitude += 5;
+    }
+
+    int16_t motorSpeedInt = (effectiveSpeed > 0.0f) ? magnitude : -magnitude;
+    Serial.printf("[MOTOR] M%u effective=%.3f mapped=%d\n", i + 1, effectiveSpeed, motorSpeedInt);
+    smartCar.motorControl(i + 1, motorSpeedInt);
   }
-
-  if (minPwm > 0 && duty > 0) {
-    duty = max(static_cast<uint32_t>(minPwm), duty);
-  }
-
-  if (effectiveSpeed > 0.0f) {
-    digitalWrite(in1Pin, HIGH);
-    digitalWrite(in2Pin, LOW);
-  } else {
-    digitalWrite(in1Pin, LOW);
-    digitalWrite(in2Pin, HIGH);
-  }
-
-  writeMotorPwm(enablePin, pwmChannel, duty);
-}
-
-bool attachMotorPwm(uint8_t pin, uint8_t channel) {
-#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
-  return ledcAttach(pin, PWM_FREQUENCY_HZ, PWM_RESOLUTION_BITS);
-#else
-  ledcSetup(channel, PWM_FREQUENCY_HZ, PWM_RESOLUTION_BITS);
-  ledcAttachPin(pin, channel);
-  return true;
-#endif
-}
-
-void writeMotorPwm(uint8_t pin, uint8_t channel, uint32_t duty) {
-#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
-  ledcWrite(pin, duty);
-#else
-  ledcWrite(channel, duty);
-#endif
 }
 
 void writeHeadPitchPulse(uint16_t pulse) {
   currentHeadPitchPulse = clampHeadPitchPulse(pulse);
+  // headServoDriver.setPWM(HEAD_PITCH_SERVO_CHANNEL, 0, currentHeadPitchPulse);  // PCA9685 removed
+#if HEAD_PCA_ENABLED
   headServoDriver.setPWM(HEAD_PITCH_SERVO_CHANNEL, 0, currentHeadPitchPulse);
+#endif
 }
 
 void setHeadPitchImmediate(uint16_t pulse, const char *label) {

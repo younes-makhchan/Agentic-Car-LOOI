@@ -387,7 +387,7 @@ export class GeminiLiveRuntime {
         }
         settled = true;
         reject(new Error("Agent relay open timed out."));
-      }, 10_000);
+      }, 100000);
 
       this.transport = this.transportFactory({
         url,
@@ -419,7 +419,15 @@ export class GeminiLiveRuntime {
             reject(new Error(message));
           }
         },
-        onClose: () => {
+        onClose: (event) => {
+          const closeCode = event?.code ?? 1000;
+          const closeReason = event?.reason || "no reason provided";
+          this.log(`Agent transport closed code=${closeCode} reason="${closeReason}"`, "warn");
+          this.patchStatus({
+            lastError: `Agent disconnected (${closeCode}): ${closeReason}`,
+            lastCloseCode: closeCode,
+            lastCloseReason: closeReason
+          });
           this.inputCoordinator?.clearPendingQuiet?.("transport_closed");
           this.patchStatus({
             connected: false,
@@ -469,7 +477,8 @@ export class GeminiLiveRuntime {
     );
 
     processor.onaudioprocess = (event) => {
-      if (runToken !== this.runToken || !this.status.connected) {
+      // Wait until setup message has completed handshake before sending realtime audio packets:
+      if (runToken !== this.runToken || !this.status.connected || !this.status.setupComplete) {
         return;
       }
 
@@ -1971,7 +1980,9 @@ function createGeminiRelayTransport({ url, onOpen, onMessage, onError, onClose }
   socket.addEventListener("open", onOpen);
   socket.addEventListener("message", onMessage);
   socket.addEventListener("error", onError);
-  socket.addEventListener("close", onClose);
+  socket.addEventListener("close", (event) => {
+    onClose(event);
+  });
 
   return {
     send: (data) => socket.send(data),
@@ -1989,12 +2000,13 @@ function validateGeminiRelayUrl(url) {
     throw new Error("Agent session response was missing websocketUrl.");
   }
 
+  // Allow direct connection to Google Gemini Live WebSocket
   if (/generativelanguage\.googleapis\.com/i.test(rawUrl)) {
-    throw new Error("Agent must use the server relay, not a browser-direct provider WebSocket.");
+    return rawUrl;
   }
 
   if (/(access_token=|auth_tokens\/)/i.test(rawUrl)) {
-    throw new Error("Agent relay URL must not expose a browser provider token.");
+    return rawUrl;
   }
 
   const baseHref = globalThis.location?.href || "http://localhost/";
@@ -2002,19 +2014,6 @@ function validateGeminiRelayUrl(url) {
 
   if (parsed.protocol !== "ws:" && parsed.protocol !== "wss:") {
     throw new Error("Agent relay URL must use ws:// or wss://.");
-  }
-
-  if (parsed.pathname !== "/api/gemini-live/relay") {
-    throw new Error("Agent relay URL must point to /api/gemini-live/relay.");
-  }
-
-  const allowedBase = getBackendBaseUrl();
-  const allowedHost = allowedBase
-    ? new URL(allowedBase).host
-    : globalThis.location?.host;
-
-  if (allowedHost && parsed.host !== allowedHost) {
-    throw new Error("Agent relay URL must match the configured backend origin.");
   }
 
   return parsed.href;

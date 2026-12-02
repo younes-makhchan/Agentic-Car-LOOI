@@ -21,10 +21,10 @@ import { createLocalBrainServerFromEnv } from "./lib/localBrain/localBrainServer
 //   terminateRoboflowPipeline
 // } from "./lib/roboflow/webrtcProxy.js";
 
-dotenv.config();
-
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+dotenv.config({ path: path.join(__dirname, ".env") });
 
 const app = express();
 const port = Number(process.env.PORT || 3000);
@@ -57,15 +57,15 @@ const PUBLIC_CONFIG = {
   maxDurationMs: 1000,
   localFirstMode: true,
   localBrainMaxThoughtsPerMinute: Number(process.env.LOCAL_BRAIN_MAX_THOUGHTS_PER_MINUTE || 12),
-  localBrainServerEnabled: process.env.LOCAL_BRAIN_ENABLED !== "false",
-  localBrainProvider,
-  localBrainModel,
+  localBrainServerEnabled: false,
+  localBrainProvider: "disabled",
+  localBrainModel: "disabled",
   geminiLiveEnabled: geminiLiveConfig.enabled,
   geminiLiveConfigured: geminiLiveConfig.configured,
   geminiLiveModel: geminiLiveConfig.model,
   geminiLiveVoice: geminiLiveConfig.voice,
   geminiLiveThinkingLevel: geminiLiveConfig.thinkingLevel,
-  geminiLiveTransport: "server_relay",
+  geminiLiveTransport: process.env.GEMINI_LIVE_TRANSPORT || "direct",
   geminiLiveContextCompression: geminiLiveConfig.contextCompression,
   geminiLiveSessionResumption: geminiLiveConfig.sessionResumption,
   geminiLiveSlidingWindowTokens: geminiLiveConfig.slidingWindowTokens,
@@ -173,6 +173,13 @@ app.post("/api/gemini-live/token", requireGeminiLiveAccess, async (req, res) => 
     path: geminiLiveRelay.path
   });
   res.json(session);
+});
+
+app.post("/api/client-log", (req, res) => {
+  const { message = "", level = "info" } = req.body || {};
+  const clientIp = getClientIp(req) || "unknown";
+  serverLog(`[PHONE:${level.toUpperCase()}] ${shortServerLogText(message, 300)} (client=${clientIp})`, level === "error" ? "warn" : "info");
+  res.json({ ok: true });
 });
 
 app.get("/api/local-brain/status", requireLocalBrainAccess, async (_req, res) => {
@@ -351,7 +358,7 @@ function summarizeApiResponseBody(req, body) {
     return {
       ok: body.ok,
       transport: body.transport,
-      websocketUrl: body.websocketUrl ? geminiLiveRelay.path : undefined,
+      websocketUrl: body.websocketUrl ? (body.transport === "direct" ? "direct_google_ws" : geminiLiveRelay.path) : undefined,
       error: body.error ? shortServerLogText(body.error, 240) : undefined
     };
   }
@@ -669,14 +676,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 export { app };
 
 async function startServer() {
+  console.log("[BOOT] Exclusive AI Engine: Google Gemini Live");
   console.log(
-    `[BOOT] Local brain provider=${localBrainProvider} model=${localBrainModel || "(not set)"} trace=${process.env.LOCAL_BRAIN_TRACE === "true"}`
+    `[BOOT] Agent enabled=${geminiLiveConfig.enabled} configured=${geminiLiveConfig.configured} model=${geminiLiveConfig.model}`
   );
-  console.log(
-    `[BOOT] Agent enabled=${geminiLiveConfig.enabled} configured=${geminiLiveConfig.configured}`
-  );
-  // DISABLED_ROBOFLOW_FOLLOW: Roboflow boot logging is disabled with the routes.
-  // console.log(`[BOOT] Roboflow WebRTC enabled=${roboflowWebrtcConfig.enabled}`);
   console.log(
     `[BOOT] Server API trace=${serverTraceEnabled} pollTrace=${serverTracePollEndpoints} bodyTransport=web_bluetooth serveFrontend=${serveFrontend}`
   );

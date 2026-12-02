@@ -1,5 +1,5 @@
 window.LOOI_RUNTIME_CONFIG = {
-  // Split deploy example:
-  // backendBaseUrl: "https://api.looi.app"
-  backendBaseUrl: "https://looi-backend.makhchan.ma/"
+  // Empty string tells the browser to use relative URLs (same origin)
+  // so it works on localhost, 192.168.x.x, or any IP automatically!
+  backendBaseUrl: ""
 };

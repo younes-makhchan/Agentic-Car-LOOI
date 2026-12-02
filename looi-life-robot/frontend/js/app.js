@@ -1735,7 +1735,7 @@ async function startLocalBrainProductionMode() {
         model: activeConfig.geminiLiveModel,
         voice: activeConfig.geminiLiveVoice,
         thinkingLevel: activeConfig.geminiLiveThinkingLevel,
-        captureAudio: false
+        captureAudio: true
       }).catch((error) => ({ error }))
     : null;
 
@@ -1809,6 +1809,21 @@ async function startLocalBrainProductionMode() {
 
 function primeLiveInputsFromUserGesture() {
   primeCameraFromUserGesture();
+  primeMicrophoneFromUserGesture();
+}
+
+function primeMicrophoneFromUserGesture() {
+  if (navigator?.mediaDevices?.getUserMedia) {
+    navigator.mediaDevices.getUserMedia({ audio: true })
+      .then((stream) => {
+        log("Microphone access granted.");
+        // Stop temporary track once authorized; geminiLiveRuntime will open its own capture stream
+        stream.getTracks().forEach((track) => track.stop());
+      })
+      .catch((error) => {
+        log(`Microphone permission prime notice: ${error.message}`, "warn");
+      });
+  }
 }
 
 function primeCameraFromUserGesture() {
@@ -4155,8 +4170,52 @@ function log(message, level = "info") {
   lastLogSignature = signature;
 
   appendLogEntry(message, level);
+  if (level === "error") {
+    showErrorToast(message, "error");
+  }
   return true;
 }
+
+let toastContainer = null;
+function showErrorToast(message, level = "error") {
+  if (!document.body) return;
+  if (!toastContainer) {
+    toastContainer = document.createElement("div");
+    toastContainer.className = "error-toast-container";
+    document.body.appendChild(toastContainer);
+  }
+
+  const toast = document.createElement("div");
+  toast.className = `error-toast ${level === "warn" ? "error-toast--warn" : ""}`;
+  
+  const text = document.createElement("span");
+  text.textContent = String(message || "An unexpected error occurred");
+  
+  const closeBtn = document.createElement("button");
+  closeBtn.className = "error-toast-close";
+  closeBtn.innerHTML = "&times;";
+  closeBtn.onclick = () => toast.remove();
+
+  toast.appendChild(text);
+  toast.appendChild(closeBtn);
+  toastContainer.appendChild(toast);
+
+  // Auto-dismiss after 6 seconds
+  setTimeout(() => {
+    toast.remove();
+  }, 6000);
+}
+
+// Intercept unhandled window errors and promise rejections so they always pop up as a toast:
+window.addEventListener("error", (event) => {
+  const msg = event?.message || "Unhandled script error";
+  showErrorToast(msg, "error");
+});
+
+window.addEventListener("unhandledrejection", (event) => {
+  const reason = event?.reason?.message || event?.reason || "Unhandled promise rejection";
+  showErrorToast(String(reason), "error");
+});
 
 function appendLogEntry(message, level = "info") {
   const entry = document.createElement("div");
@@ -4175,6 +4234,15 @@ function appendLogEntry(message, level = "info") {
 
   const method = level === "error" ? "error" : level === "warn" ? "warn" : "log";
   console[method]?.(`[LOOI] ${message}`);
+
+  // Forward significant events and warnings/errors to backend terminal so you can see phone logs on your PC
+  if (level === "error" || level === "warn" || /^(Agent|LOOI|Connecting|Connected)/i.test(message)) {
+    fetch(apiUrl("/api/client-log"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: String(message), level })
+    }).catch(() => {});
+  }
 }
 
 function trimLogPanel() {

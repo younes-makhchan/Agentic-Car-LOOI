@@ -95,8 +95,8 @@ export const IDLE_SCENARIOS = Object.freeze([
     animationType: IDLE_SCENARIO_TYPES.BODY_HEAD,
     steps: [
       headPitch(535, 350, 250, "parallel"),
-      move(0.3, -0.5, 300, 350),
-      move(-0.3, 0.5, 300, 120),
+      move(0.3, -0.5, 500, 350),
+      move(-0.3, 0.5, 500, 120),
       headPitch(570, 350, 120, "parallel")
     ]
   }),
@@ -109,8 +109,8 @@ export const IDLE_SCENARIOS = Object.freeze([
     animationType: IDLE_SCENARIO_TYPES.BODY_HEAD,
     steps: [
       headPitch(535, 350, 250, "parallel"),
-      move(-0.5, 0.3, 300, 350),
-      move(0.5, -0.3, 300, 120),
+      move(-0.5, 0.3, 500, 350),
+      move(0.5, -0.3, 500, 120),
       headPitch(570, 350, 120, "parallel")
     ]
   }),
@@ -120,7 +120,7 @@ export const IDLE_SCENARIOS = Object.freeze([
     description: "Left wheel forward, right wheel backward stronger. Balanced by Soft Right Forward Twist.",
     pairWith: "idle_shift_right_front_left_back",
     steps: [
-      move(0.3, -0.5, 125, 70),
+      move(0.3, -0.5, 325, 70),
       stop(120)
     ]
   }),
@@ -130,7 +130,7 @@ export const IDLE_SCENARIOS = Object.freeze([
     description: "Left wheel backward stronger, right wheel forward. Balanced by Soft Left Forward Twist.",
     pairWith: "idle_shift_right_back_left_front",
     steps: [
-      move(-0.5, 0.3, 125, 70),
+      move(-0.5, 0.3, 325, 70),
       stop(120)
     ]
   }),
@@ -140,7 +140,7 @@ export const IDLE_SCENARIOS = Object.freeze([
     description: "Left wheel forward and right wheel backward with equal strength.",
     pairWith: "idle_custom_6",
     steps: [
-      move(0.5, -0.5, 80, 90),
+      move(0.5, -0.5, 280, 90),
       stop(120)
     ]
   }),
@@ -150,7 +150,7 @@ export const IDLE_SCENARIOS = Object.freeze([
     description: "Left wheel backward and right wheel forward with equal strength.",
     pairWith: "idle_both_front_left_soft",
     steps: [
-      move(-0.5, 0.5, 80, 90),
+      move(-0.5, 0.5, 280, 90),
       stop(120)
     ]
   }),
@@ -160,7 +160,7 @@ export const IDLE_SCENARIOS = Object.freeze([
     description: "Both wheels forward for a short alive nudge.",
     pairWith: "idle_custom_7",
     steps: [
-      move(0.5, 0.5, 80, 90),
+      move(0.5, 0.5, 280, 90),
       stop(120)
     ]
   }),
@@ -170,7 +170,7 @@ export const IDLE_SCENARIOS = Object.freeze([
     description: "Both wheels backward for a short balancing nudge.",
     pairWith: "idle_both_front_tiny",
     steps: [
-      move(-0.5, -0.5, 80, 90),
+      move(-0.5, -0.5, 280, 90),
       stop(120)
     ]
   }),
@@ -180,8 +180,8 @@ export const IDLE_SCENARIOS = Object.freeze([
     description: "Forward pulse, then backward pulse.",
     pairWith: "",
     steps: [
-      move(0.5, 0.5, 80, 175),
-      move(-0.5, -0.5, 80, 175)
+      move(0.5, 0.5, 280, 175),
+      move(-0.5, -0.5, 280, 175)
     ]
   }),
   idleScenario({
@@ -190,8 +190,8 @@ export const IDLE_SCENARIOS = Object.freeze([
     description: "Forward/backward pulse with a longer forward pause.",
     pairWith: "",
     steps: [
-      move(0.5, 0.5, 80, 250),
-      move(-0.5, -0.5, 80, 120)
+      move(0.5, 0.5, 280, 250),
+      move(-0.5, -0.5, 280, 120)
     ]
   }),
   idleScenario({
@@ -200,12 +200,12 @@ export const IDLE_SCENARIOS = Object.freeze([
     description: "Forward Back, Forward Back Slow, then Forward Back again.",
     pairWith: "",
     steps: [
-      move(0.5, 0.5, 80, 175),
-      move(-0.5, -0.5, 80, 175),
-      move(0.5, 0.5, 80, 250),
-      move(-0.5, -0.5, 80, 120),
-      move(0.5, 0.5, 80, 175),
-      move(-0.5, -0.5, 80, 175)
+      move(0.5, 0.5, 280, 175),
+      move(-0.5, -0.5, 280, 175),
+      move(0.5, 0.5, 280, 250),
+      move(-0.5, -0.5, 280, 120),
+      move(0.5, 0.5, 280, 175),
+      move(-0.5, -0.5, 280, 175)
     ]
   })
 ]);

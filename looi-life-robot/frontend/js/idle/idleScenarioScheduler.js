@@ -18,6 +18,7 @@ import {
 } from "../robot/esp32Client.js";
 
 const DEFAULT_IDLE_GAP_MS = Object.freeze([1000, 4000]);
+const DEFAULT_SILENT_IDLE_GAP_MS = Object.freeze([1000, 2000]);
 const IDLE_GAP_MIN_MS = 1000;
 const IDLE_GAP_MAX_MS = 120000;
 const BALANCE_START_CHANCE = 0.2;
@@ -25,7 +26,7 @@ const BALANCE_CHANCE_INCREMENT = 0.2;
 const OPPOSITE_MIX_CHANCE = 0.25;
 export const DEFAULT_IDLE_SCHEDULER_SETTINGS = Object.freeze({
   firstIdleGapMs: DEFAULT_IDLE_GAP_MS,
-  silentIdleGapMs: DEFAULT_IDLE_GAP_MS,
+  silentIdleGapMs: DEFAULT_SILENT_IDLE_GAP_MS,
   speakingIdleGapMs: DEFAULT_IDLE_GAP_MS,
   balanceStartChance: BALANCE_START_CHANCE,
   balanceChanceIncrement: BALANCE_CHANCE_INCREMENT,

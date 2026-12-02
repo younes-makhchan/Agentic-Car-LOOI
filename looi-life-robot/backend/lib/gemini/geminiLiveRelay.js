@@ -73,7 +73,8 @@ export function createGeminiLiveRelay({
         return;
       }
 
-      if (queuedClientMessages.length > 256) {
+      // Allow a generous queue (up to 2048 packets) during initial handshake so audio bursts do not cause disconnects
+      if (queuedClientMessages.length > 2048) {
         logger(`RELAY ${relayId} client queue overflow`, "warn");
         closePair(1009, "Agent relay queue overflow.");
         return;
@@ -123,6 +124,22 @@ export function buildGeminiLiveRelaySession({
   path = DEFAULT_RELAY_PATH
 } = {}) {
   const config = getGeminiLiveEnv(env);
+  const transport = String(env.GEMINI_LIVE_TRANSPORT || "server_relay").trim().toLowerCase();
+
+  if (transport === "direct") {
+    return {
+      ok: true,
+      transport: "direct",
+      websocketUrl: buildGeminiLiveServerWebSocketUrl(env),
+      model: config.model,
+      voice: config.voice,
+      thinkingLevel: config.thinkingLevel,
+      contextCompression: config.contextCompression,
+      sessionResumption: config.sessionResumption,
+      slidingWindowTokens: config.slidingWindowTokens,
+      apiVersion: String(env.GEMINI_LIVE_API_VERSION || DEFAULT_API_VERSION).trim() || DEFAULT_API_VERSION
+    };
+  }
 
   return {
     ok: true,
